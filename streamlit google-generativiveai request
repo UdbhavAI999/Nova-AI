@@ -1,0 +1,112 @@
+import os
+import requests
+from gTTS import gTTS
+import google.generativeai as genai
+import streamlit as st
+
+# === अपनी API Keys यहाँ कोटेशन marks (" ") के अंदर लिखें ===
+GEMINI_API_KEY = "यहाँ_अपनी_GEMINI_API_KEY_डालें"
+HUGGINGFACE_API_KEY = "यहाँ_अपनी_HUGGINGFACE_API_KEY_डालें"
+
+st.set_page_config(page_title="Nova AI - By Udbhav Sharma", page_icon="✨")
+st.title("✨ Nova AI: All-in-One Assistant")
+st.caption("Created with ❤️ by Udbhav Sharma")
+
+tab1, tab2 = st.tabs(["💬 Nova से बात करें", "🎨 AI इमेज जनरेटर"])
+
+# === टैब 1: चैट और ऑटोमैटिक वेलकम आवाज़ ===
+with tab1:
+    if "messages" not in st.session_state:
+        welcome_text = "नमस्ते! मैं हूँ Nova AI, आपकी अपनी AI असिस्टेंट। मुझे उद्भव शर्मा ने बनाया है। बताइए, आज मैं आपकी क्या मदद कर सकती हूँ?"
+
+        welcome_audio = "welcome_nova.mp3"
+        if not os.path.exists(welcome_audio):
+            tts_welcome = gTTS(text=welcome_text, lang="hi", slow=False)
+            tts_welcome.save(welcome_audio)
+
+        st.session_state.messages = [{
+            "role": "assistant",
+            "content": welcome_text,
+            "audio": welcome_audio,
+            "image": "creator.jpg" if os.path.exists("creator.jpg") else None,
+            "is_welcome": True,
+        }]
+
+    for message in st.session_state.messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+            if "image" in message and message["image"]:
+                st.image(
+                    message["image"], caption="Nova के क्रिएटर (उद्भव शर्मा)", width=250
+                )
+            if "audio" in message:
+                st.audio(message["audio"], autoplay=message.get("is_welcome", False))
+
+    if prompt := st.chat_input("यहाँ अपना मैसेज लिखें..."):
+        genai.configure(api_key=GEMINI_API_KEY)
+        model = genai.GenerativeModel("gemini-1.5-flash")
+
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+
+        creator_keywords = [
+            "किसने बनाया",
+            "creator",
+            "who created",
+            "who made",
+            "owner",
+            "मालिक",
+            "बनाया",
+            "उद्भव",
+        ]
+
+        if any(keyword in prompt.lower() for keyword in creator_keywords):
+            bot_message = "मुझे उद्भव शर्मा (Udbhav Sharma) ने बनाया है! ये देखिए, ये हैं मेरे क्रिएटर उद्भव की तस्वीर।"
+            image_to_show = "creator.jpg" if os.path.exists("creator.jpg") else None
+        else:
+            identity_instruction = (
+                "तुम्हारा नाम Nova है। तुम एक स्मार्ट और फ्रेंडली फीमेल AI असिस्टेंट"
+                " हो। तुम्हें केवल 'उद्भव शर्मा' (Udbhav Sharma) ने बनाया है। तुम किसी"
+                f" बाहरी कंपनी का हिस्सा नहीं हो। यूज़र का सवाल: {prompt}"
+            )
+            response = model.generate_content(identity_instruction)
+            bot_message = response.text
+            image_to_show = None
+
+        tts = gTTS(text=bot_message, lang="hi", slow=False)
+        audio_file = "nova_reply.mp3"
+        tts.save(audio_file)
+
+        with st.chat_message("assistant"):
+            st.markdown(bot_message)
+            if image_to_show:
+                st.image(
+                    image_to_show, caption="Nova के क्रिएटर (उद्भव शर्मा)", width=250
+                )
+            st.audio(audio_file, autoplay=True)
+
+        msg_data = {
+            "role": "assistant",
+            "content": bot_message,
+            "audio": audio_file,
+        }
+        if image_to_show:
+            msg_data["image"] = image_to_show
+        st.session_state.messages.append(msg_data)
+
+# === टैब 2: इमेज जनरेटर ===
+with tab2:
+    st.header("🎨 AI इमेज जनरेटर")
+    img_prompt = st.text_input("कैसी इमेज बनानी है? (English में लिखें)")
+    if st.button("इमेज बनाओ 🪄"):
+        if img_prompt:
+            API_URL = "https://api-inference.huggingface.co/models/stabilityai/stable-diffusion-xl-base-1.0"
+            headers = {"Authorization": f"Bearer {HUGGINGFACE_API_KEY}"}
+            response = requests.post(
+                API_URL, headers=headers, json={"inputs": img_prompt}
+            )
+            if response.status_code == 200:
+                st.image(response.content, caption="आपकी AI इमेज")
+            else:
+                st.error("इमेज सर्वर व्यस्त है, थोड़ी देर बाद कोशिश करें।")
